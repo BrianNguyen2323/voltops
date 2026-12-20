@@ -55,7 +55,13 @@ async function tick(first = false) {
     }
     const site = isTeslaIdle(db) ? undefined : firstSite(db);
     if (site)
-      await guarded("backfill", site, () => backfillStep(deps, site, limits));
+      await guarded("backfill", site, async () => {
+        for (let i = 0; i < 10; i++) {
+          const current = firstSite(db); // re-read: the cursor moves each step
+          if (!current) break;
+          await backfillStep({ ...deps, now: Date.now() }, current, limits);
+        }
+      });
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
     console.error(`[worker] tick ${err.name}: ${err.message}`);
