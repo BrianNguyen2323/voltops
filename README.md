@@ -7,28 +7,30 @@
 
 <p align="center">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" />
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-App%20Router-000000?logo=nextdotjs&logoColor=white" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white" />
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white" />
   <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" />
   <img alt="Node 22" src="https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white" />
-  <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-yes-blue" />
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-brightgreen" />
+</p>
+
+<p align="center">
+  <img alt="The VoltOps home dashboard showing live power flow, tonight's reserve advice, and peak-hour estimates" src="docs/images/home-hero.png" width="900" />
 </p>
 
 ---
 
-## Table of contents
+## Contents
 
 - [What is VoltOps](#what-is-voltops)
-- [Goals and non-goals](#goals-and-non-goals)
-- [What works today](#what-works-today)
-- [Architecture](#architecture)
+- [Features](#features)
+- [Tech stack](#tech-stack)
 - [Quick start (Docker)](#quick-start-docker)
+- [Try the demo (no Powerwall needed)](#try-the-demo-no-powerwall-needed)
 - [Local development](#local-development)
-- [Demo mode (no Powerwall needed)](#demo-mode-no-powerwall-needed)
 - [Configuration](#configuration)
 - [Connecting Tesla](#connecting-tesla)
-- [Development commands](#development-commands)
+- [How it works](#how-it-works)
 - [Project layout](#project-layout)
 - [Roadmap](#roadmap)
 - [Privacy and security](#privacy-and-security)
@@ -36,248 +38,253 @@
 
 ## What is VoltOps
 
-VoltOps is an **open-source, self-hosted** dashboard for Tesla Solar and Powerwall owners. You run one instance per household, on a home server, NAS, Raspberry Pi, or cheap VPS.
+VoltOps is an **open-source, self-hosted** dashboard for Tesla Solar and Powerwall owners. You run one instance per household on a home server, NAS, Raspberry Pi, or cheap VPS.
 
-It:
-
-- collects live energy data from your own Tesla system and stores the history;
-- logs weather for your location;
-- learns your usage and generation patterns;
-- turns them into plain-language advice, with the reasoning shown. For example: *raise the backup reserve tonight, because tomorrow's peak window needs about 11 kWh.*
-
-Your Tesla credentials and energy data stay on your instance.
-
-## Goals and non-goals
-
-| Goals | Non-goals (will not be built) |
-|---|---|
-| Observe: collect solar, battery, home load and grid flow | Multi-tenant accounts, organizations, teams, sign-up |
-| Understand: usage by hour, weekday and season; cost by tariff period | Billing, subscriptions, plans, paywalls, usage metering |
-| Predict: tomorrow's load and solar (planned) | Telemetry, analytics, or any phone-home to the maintainers |
-| Advise: explainable recommendations with the math shown | Marketing pages inside the app |
-| Act (later, opt-in): automation behind guardrails | Vehicle features. VoltOps is energy-only |
+It collects live energy data from your own Tesla system, logs the weather for your location, learns your usage patterns, and turns them into plain-language advice with the reasoning shown. Your Tesla credentials and energy data stay on your instance.
 
 > [!IMPORTANT]
-> **VoltOps is advisory only today.** It never writes to your Powerwall. Any future write (backup reserve, operation mode) will be opt-in and guarded.
+> **VoltOps is advisory only.** It never writes to your Powerwall. Any future write (backup reserve, operation mode) will be opt-in and guarded.
 
-## What works today
+**Non-goals.** VoltOps will not have accounts or sign-up, billing, telemetry, marketing pages, or vehicle features.
 
-- **Home dashboard (`/home`)**: live power flow (solar, home, Powerwall, grid); today's cost by time-of-use period from your tariff; a 48-hour timeline with a forecast range; the last 7 days; tomorrow's weather; a "peak hours" estimate; and a backup-reserve recommendation.
-- **Background worker**: each hour, syncs Tesla energy history and takes a live sample per Fleet API site; every 3 hours, fetches Open-Meteo weather, gap-filling past weather up to 92 days.
-- **Request estimate**: in steady state this is about 1,440 Tesla requests per month per site (one `calendar_history` plus one `live_status` per hour). The `/home` footer shows the same estimate.
-- **Permanent history**: energy history is kept in SQLite and not pruned.
-- **Demo mode**: runs without a Powerwall, using bundled replay data.
+## Features
 
-## Architecture
+Everything below lives on one page, `/home`. It works on a phone and on a desktop.
 
-```mermaid
-flowchart LR
-    TESLA["Tesla Fleet API<br/>(your developer app)"]
-    OPENMETEO["Open-Meteo<br/>(weather, no key)"]
-    WORKER["worker<br/>(hourly Tesla sync,<br/>3-hourly weather)"]
-    DB[("SQLite (WAL)<br/>voltops-data volume")]
-    WEB["web<br/>Next.js on /home"]
-    USER["Browser<br/>(your LAN)"]
+### Live power flow and cost
 
-    TESLA -->|calendar_history, live_status| WORKER
-    OPENMETEO -->|hourly weather| WORKER
-    WORKER -->|writes| DB
-    DB -->|reads| WEB
-    WEB -->|dashboard + advice| USER
-```
+The **Right now** diagram shows power moving between solar, home, Powerwall and grid, with the battery charge level. Next to it are the current grid price, what your home is saving or earning this hour, and today's cost split by time-of-use period from your Tesla tariff.
 
-The web process never polls Tesla. Only the worker does, so polling frequency is controlled in one place.
+### Reserve advice you can check
+
+<img align="right" alt="The Tonight card recommending a 69% backup reserve, with the reasoning and tomorrow's weather" src="docs/images/tonight.png" width="300" />
+
+The **Tonight** card tells you what backup reserve to set before tomorrow's peak hours, and when to lower it again. It shows the inputs behind the number:
+
+- your usual peak-hour use over the last 7 days;
+- your use on past days with a similar forecast high;
+- tomorrow's weather and expected solar;
+- the money saved compared with doing nothing.
+
+A confidence level says how much history backs the advice. The ⓘ button explains what would change it.
+
+The **Peak hours** tile estimates today's and tomorrow's use in the peak window, and how much of today's you have already used.
+
+<br clear="right"/>
+
+### Today, tomorrow, and the last 7 days
+
+![A 48-hour chart of home use and solar, with tomorrow's forecast as a dashed line and peak price hours shaded](docs/images/timeline.png)
+
+A 48-hour timeline puts today's actual home use and solar next to tomorrow's forecast, with the likely range and the peak-price hours shaded. Below it are today's totals, your self-powered percentage, and a 7-day bar chart.
+
+### Your system and equipment health
+
+![The Your system section listing two Powerwall 3 batteries, a 9.4 kW solar array, and the utility plan](docs/images/your-system.png)
+
+**Your system** lists your batteries, storage, power, backup reserve, firmware, solar array size, best hour so far, and utility plan, plus a log of changes. **Equipment health** tracks battery and solar performance against your own baseline. It shows "Learning" until there is enough history to compare.
+
+### Full history, inside your Tesla budget
+
+- The worker keeps every reading. Energy history is never pruned.
+- A one-time **history backfill** fetches past days back to your install date. It makes at most one request a minute and stops at a monthly budget you set (see [Configuration](#configuration)).
+- Past weather gaps are filled from Open-Meteo's archive, so backfilled days can feed the similar-weather comparison.
+- The footer shows the expected Tesla requests per month.
+
+<details>
+<summary>Full dashboard (desktop and mobile)</summary>
+
+<p>
+  <img alt="The full VoltOps dashboard on a desktop" src="docs/images/home-desktop.png" width="640" />
+  <img alt="The top of the VoltOps dashboard on a phone" src="docs/images/home-mobile.png" width="260" />
+</p>
+
+</details>
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language | TypeScript (strict), Node 22, pnpm 9 |
+| Web app | Next.js 15 (App Router), React 19, tRPC |
+| UI | Tailwind CSS, shadcn/ui (Radix), Recharts, Hugeicons |
+| Database | SQLite in WAL mode, Drizzle ORM, better-sqlite3 |
+| Background jobs | A separate Node worker process |
+| Auth | argon2id password hash and a signed session cookie |
+| Validation | zod at every boundary (env, Tesla, Open-Meteo, forms) |
+| Data sources | Tesla Fleet API, Open-Meteo (forecast and archive) |
+| Tests | Vitest, `node --test` for scripts |
+| Packaging | Docker Compose (`web` + `worker`, one shared volume) |
 
 ## Quick start (Docker)
 
-Requirements: Docker with Compose, and a Tesla developer app (see [Connecting Tesla](#connecting-tesla)).
+You need Docker with Compose and a Tesla developer app (see [Connecting Tesla](#connecting-tesla)).
 
 ```bash
-cp .env.example .env        # then fill in the values (see Configuration)
+cp .env.example .env        # fill in the values (see Configuration)
 docker compose up -d --build
 ```
 
-1. Open http://localhost:3000. On first run you are redirected to `/setup` to create the admin password.
+1. Open http://localhost:3000. On first run you are sent to `/setup` to create the admin password.
 2. Click **Connect Tesla** and sign in.
-3. Follow the worker's progress with `docker compose logs -f worker`.
+3. Watch the worker with `docker compose logs -f worker`.
 
-`compose.yaml` runs two services, `web` and `worker`, that share the `voltops-data` volume (`/data/voltops.db`). The worker starts after the web service is healthy.
+After you change `.env`, run `docker compose up -d --build --force-recreate` so both containers pick up the new values.
 
-## Local development
+## Try the demo (no Powerwall needed)
 
-Requirements: Node 22 and pnpm 9 (`packageManager` is `pnpm@9.15.4`). Building `better-sqlite3` may need a C/C++ toolchain.
-
-```bash
-pnpm install
-cp .env.example .env        # fill it in
-pnpm dev                    # predev runs migrations first
-```
-
-Open http://localhost:3000. In a second terminal, run the worker:
-
-```bash
-pnpm worker
-```
-
-## Demo mode (no Powerwall needed)
+Demo mode fills a database with 8 days of bundled replay data. The screenshots above come from it.
 
 > [!WARNING]
-> The demo needs its **own database**. The `/home` page shows the first site in the database, so do not seed the demo into your real `./data/voltops.db`.
+> Give the demo its **own database**. `/home` shows the first site in the database, so do not seed the demo into your real `./data/voltops.db`.
 
-The demo still needs a filled-in `.env`. `src/env.js` validates `TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`, `TESLA_REDIRECT_URI`, `SESSION_SECRET` and `VOLTOPS_SECRET_KEY` at startup. Placeholder Tesla values are fine. Generate the two secrets as shown in [Configuration](#configuration).
+The app validates `.env` at startup, so the demo still needs one. Placeholder Tesla values are fine. Generate the two secrets as shown in [Configuration](#configuration).
+
+bash:
+
+```bash
+export DATABASE_PATH=./data/demo.db
+pnpm install
+pnpm db:migrate && pnpm seed:replay
+pnpm dev -p 3001
+```
 
 PowerShell:
 
 ```powershell
 $env:DATABASE_PATH = "./data/demo.db"
-pnpm db:migrate
-pnpm seed:replay
+pnpm install
+pnpm db:migrate; pnpm seed:replay
 pnpm dev -p 3001
 ```
 
-When you are done, run `Remove-Item Env:DATABASE_PATH` (or close the terminal) to go back to your real DB.
+Open http://localhost:3001/home and create a throwaway admin password. To reset the demo, delete `data/demo.db`. The demo data is anchored to the time you seed it, so seed again to refresh it.
 
-bash:
+## Local development
+
+You need Node 22 and pnpm 9. Building `better-sqlite3` may need a C/C++ toolchain.
 
 ```bash
-DATABASE_PATH=./data/demo.db pnpm db:migrate \
-  && DATABASE_PATH=./data/demo.db pnpm seed:replay \
-  && DATABASE_PATH=./data/demo.db pnpm dev -p 3001
+pnpm install
+cp .env.example .env        # fill it in
+pnpm dev                    # runs migrations first
+pnpm worker                 # in a second terminal
 ```
 
-Open http://localhost:3001/home and create a throwaway admin password. To reset the demo, delete `data/demo.db`.
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server (Turbopack). Runs migrations first |
+| `pnpm worker` | Builds and runs the background worker |
+| `pnpm build` / `pnpm start` | Production build and server |
+| `pnpm db:migrate` | Applies database migrations |
+| `pnpm db:generate` | Generates a migration from the Drizzle schema |
+| `pnpm db:studio` | Opens Drizzle Studio |
+| `pnpm seed:replay` | Seeds the replay demo data, then exits |
+| `pnpm test` | Unit tests (Vitest) |
+| `pnpm test:scripts` | Tests for the helper scripts in `scripts/` |
+| `pnpm check` | Lint plus typecheck |
+| `pnpm format:check` | Prettier check |
+| `pnpm verify:tesla` | Read-only Tesla check. Re-records `fixtures/fleet-api/` |
+
+> [!TIP]
+> Without a full `.env`, run lint as `SKIP_ENV_VALIDATION=1 pnpm lint`. The env schema is checked at import time.
 
 ## Configuration
 
-Copy `.env.example` to `.env`. Values are validated at startup (`src/env.schema.js`).
+Copy `.env.example` to `.env`. `src/env.schema.js` validates every value at startup and fails with a readable message.
 
-Required:
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `TESLA_CLIENT_ID` | yes | | Client ID of your Tesla developer app |
+| `TESLA_CLIENT_SECRET` | yes | | Client secret of your Tesla developer app |
+| `TESLA_REDIRECT_URI` | yes | `http://localhost:3000/api/auth/callback` | OAuth callback. Its port must match `VOLTOPS_PORT` |
+| `SESSION_SECRET` | yes | | Session signing secret, at least 32 characters |
+| `VOLTOPS_SECRET_KEY` | yes | | 64 hex characters. AES-256-GCM key for stored Tesla tokens |
+| `DATABASE_PATH` | no | `./data/voltops.db` | SQLite file (`/data/voltops.db` in Docker) |
+| `VOLTOPS_PORT` | no | `3000` | Host port for the web UI |
+| `AUTH_DISABLED` | no | | `true` turns off the login. LAN-only setups only |
+| `TESLA_FLEET_BASE_URL` | no | North America | Fleet API region base URL |
+| `SITE_LATITUDE`, `SITE_LONGITUDE` | no | | Location for weather. Two decimal places are enough |
+| `SITE_PANEL_COUNT`, `SITE_PANEL_WATTS` | no | | Your panels. Tesla has no panel data |
+| `TEMPERATURE_UNIT` | no | | `F` or `C` |
+| `TESLA_BACKFILL_MAX_PER_MONTH` | no | `2500` | History backfill requests per month. `0` turns the backfill off |
+| `TESLA_MONTHLY_REQUEST_CAP` | no | `4500` | The backfill pauses when all Tesla requests this month reach this cap |
+| `VOLTOPS_DEMO` | no | | `true` seeds replay data when no Tesla site exists |
 
-| Variable | Purpose |
-|---|---|
-| `TESLA_CLIENT_ID` | Client ID of your Tesla developer app |
-| `TESLA_CLIENT_SECRET` | Client secret of your Tesla developer app |
-| `TESLA_REDIRECT_URI` | OAuth callback. Default `http://localhost:3000/api/auth/callback`. Its port must match `VOLTOPS_PORT` |
-| `SESSION_SECRET` | Session signing secret, at least 32 characters |
-| `VOLTOPS_SECRET_KEY` | 64 hex characters (AES-256-GCM key that encrypts stored Tesla tokens) |
-
-Generate the two secrets with:
+Generate each secret with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Use the output as `VOLTOPS_SECRET_KEY` (64 hex characters). The same hex command also gives a valid `SESSION_SECRET`; run it again for a second value.
-
-Optional:
-
-| Variable | Purpose |
-|---|---|
-| `DATABASE_PATH` | SQLite file. Default `./data/voltops.db` (`/data/voltops.db` in Docker) |
-| `VOLTOPS_PORT` | Host port for the web UI. Default `3000` |
-| `AUTH_DISABLED` | Set to `true` only for LAN-only setups. Turns off the login |
-| `TESLA_FLEET_BASE_URL` | Fleet API region base URL. Default is North America |
-| `SITE_LATITUDE`, `SITE_LONGITUDE` | Location for weather. Two decimal places are enough |
-| `TEMPERATURE_UNIT` | `F` or `C` |
-| `VOLTOPS_DEMO` | Set to `true` to seed replay data when no Tesla site exists |
-
-<details>
-<summary>Full variable list (mirrors <code>.env.example</code>)</summary>
-
-| Variable | Required | Default | Notes |
-|---|---|---|---|
-| `TESLA_CLIENT_ID` | yes | none | |
-| `TESLA_CLIENT_SECRET` | yes | none | Never commit |
-| `TESLA_REDIRECT_URI` | yes | `http://localhost:3000/api/auth/callback` | Must be a valid URL |
-| `SESSION_SECRET` | yes | none | At least 32 characters |
-| `VOLTOPS_SECRET_KEY` | yes | none | 64 hex characters |
-| `DATABASE_PATH` | no | `./data/voltops.db` | |
-| `AUTH_DISABLED` | no | unset | Only `true` is accepted |
-| `VOLTOPS_PORT` | no | `3000` | Docker host port |
-| `TESLA_FLEET_BASE_URL` | no | North America endpoint | |
-| `SITE_LATITUDE` | no | unset | Between -90 and 90 |
-| `SITE_LONGITUDE` | no | unset | Between -180 and 180 |
-| `TEMPERATURE_UNIT` | no | unset | `F` or `C` |
-| `VOLTOPS_DEMO` | no | unset | Only `true` is accepted |
-
-</details>
+Run it twice: once for `VOLTOPS_SECRET_KEY` and once for `SESSION_SECRET`.
 
 > [!CAUTION]
-> **Keep secrets out of git.** `.env` is for your machine only. Do not commit it, paste it into issues, or put `TESLA_CLIENT_SECRET`, `SESSION_SECRET`, or `VOLTOPS_SECRET_KEY` in fixtures. If `$` appears in a value, wrap the value in single quotes, because Docker Compose interpolates `$`.
+> **Keep secrets out of git.** Do not commit `.env` or paste it into issues. If a value contains `$`, wrap it in single quotes, because Docker Compose interpolates `$`.
 
 ## Connecting Tesla
 
 VoltOps uses the official **Tesla Fleet API**. You bring your own developer app:
 
 1. Create an app at developer.tesla.com and note its client ID and secret.
-2. Set `TESLA_REDIRECT_URI` to the callback URL your instance is reachable at.
-3. The app requests the scopes `openid email offline_access energy_device_data`.
-4. Start the app and click **Connect Tesla**.
+2. Set `TESLA_REDIRECT_URI` to the callback URL your instance is reachable at, and register the same URL in the app.
+3. Start VoltOps and click **Connect Tesla**. It requests the scopes `openid email offline_access energy_device_data`.
 
 > [!NOTE]
-> Tesla bills the Fleet API per request, so polling frequency affects your bill. The worker syncs each Fleet API site once an hour. In steady state this is about 1,440 Tesla requests per month per site (one `calendar_history` plus one `live_status` per hour). The `/home` footer shows the same estimate. Check your Tesla developer dashboard for your actual usage.
+> Tesla bills the Fleet API per request, and its monthly credit covers about 5,000 requests. In steady state VoltOps makes about 1,440 requests per month per site: one `calendar_history` and one `live_status` each hour. While the history backfill runs, it adds up to `TESLA_BACKFILL_MAX_PER_MONTH` more and stops at `TESLA_MONTHLY_REQUEST_CAP`. Check your Tesla developer dashboard for actual usage.
 
-## Development commands
+## How it works
 
-All commands are pnpm scripts from `package.json`.
+```mermaid
+flowchart LR
+    TESLA["Tesla Fleet API<br/>(your developer app)"]
+    OPENMETEO["Open-Meteo<br/>(weather, no key)"]
+    WORKER["worker<br/>(hourly Tesla sync, daily site sync,<br/>3-hourly weather, backfill)"]
+    DB[("SQLite (WAL)<br/>voltops-data volume")]
+    WEB["web<br/>Next.js /home"]
+    USER["Browser<br/>(your LAN)"]
 
-| Command | What it does |
-|---|---|
-| `pnpm dev` | Dev server (Turbopack). Runs migrations first (`predev`) |
-| `pnpm worker` | Builds and runs the background worker |
-| `pnpm build` | Production Next.js build |
-| `pnpm start` | Serves a production build |
-| `pnpm build:worker` | Bundles the worker to `dist/worker.mjs` |
-| `pnpm db:migrate` | Applies database migrations |
-| `pnpm db:generate` | Generates a new migration from the Drizzle schema |
-| `pnpm db:studio` | Opens Drizzle Studio |
-| `pnpm seed:replay` | Seeds the replay demo data, then exits |
-| `pnpm test` | Unit tests (Vitest) |
-| `pnpm test:scripts` | Tests for the helper scripts in `scripts/` |
-| `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm lint` | ESLint via `next lint` |
-| `pnpm check` | Lint plus typecheck |
-| `pnpm format:check` | Prettier check |
-| `pnpm verify:tesla` | Runs the read-only Tesla verification script in `scripts/` |
+    TESLA -->|calendar_history, live_status, site_info| WORKER
+    OPENMETEO -->|forecast + archive| WORKER
+    WORKER -->|writes| DB
+    DB -->|reads| WEB
+    WEB -->|dashboard + advice| USER
+```
 
-> [!TIP]
-> `pnpm lint` (and `pnpm check`) need `SKIP_ENV_VALIDATION=1` if you have no full `.env`, because the env schema is validated at import time.
+Only the worker calls Tesla, so polling and the request budget live in one place. The web process reads the database and builds one dashboard snapshot per page load. `docs/dashboard-snapshot.md` describes that contract.
 
 ## Project layout
 
 ```
 src/
-  app/        Next.js App Router pages and API routes (/home, /setup, /login, /api/auth/*)
-  lib/        Shared logic: advisor, weather, tariff, sources (Fleet API client), time
-  server/     Server-only code: database (Drizzle), snapshot builder, replay seed
-  worker/     Background worker entry point and jobs
-  env.schema.js  Environment validation
-fixtures/     Recorded (anonymized) API responses and replay data
-drizzle/      SQL migrations
-scripts/      Migration, env check, Docker smoke test, and Tesla helper scripts
-docs/         Documentation and architecture notes
-public/       Static assets
-team/         Internal planning notes for contributors
+  app/          Next.js pages and API routes (/home, /setup, /login, /api/auth/*)
+  components/   Dashboard and shadcn/ui components
+  lib/          Pure logic: advisor, forecast, health, tariff, weather, sources (Fleet API), time
+  server/       Server-only: database (Drizzle), energy history, snapshot builder, replay seed
+  worker/       Background worker and its jobs (sync, weather, backfill)
+drizzle/        SQL migrations
+fixtures/       Recorded, anonymized API responses and replay data
+scripts/        Migrations, env check, Docker smoke test, Tesla helpers
+docs/           ADRs, the snapshot contract, README images
 ```
-
-The target monorepo layout (`apps/` and `packages/`) is planned but not built yet. Today everything lives in the single `src/` tree.
 
 ## Roadmap
 
-- More dashboard screens: Plan, Trends, Accuracy, Settings, and Health
-- Better forecasts (load and solar) with backtests against a naive baseline
-- Local gateway data source through the MIT-licensed pypowerwall proxy (no Tesla account needed)
-- Tariff editor for your own time-of-use plans
-- Home Assistant / MQTT export
-- Opt-in automation with guardrails (later phase, not started)
+- Power outage history from Tesla's `backup_history`
+- More screens: Plan, Trends, Accuracy, Settings, and Health
+- Better load and solar forecasts, backtested against a naive baseline
+- Local gateway source through the pypowerwall proxy (no Tesla account needed)
+- An in-app tariff editor
+- Home Assistant and MQTT export
+- Opt-in automation with guardrails (later, not started)
 
 ## Privacy and security
 
-- **No telemetry.** VoltOps sends no analytics or usage data anywhere. Its only outbound calls are to Tesla (your data, your credentials) and Open-Meteo (weather, no account).
+- **No telemetry.** VoltOps only calls Tesla (your data, your credentials) and Open-Meteo (weather, no account).
 - **Single admin.** One password, stored as an argon2id hash, with a signed session cookie.
 - **Encrypted tokens.** Tesla tokens are encrypted at rest with AES-256-GCM using `VOLTOPS_SECRET_KEY`.
-- **Your data stays home.** Energy history lives in your SQLite file on your machine.
+- **Your data stays home.** Energy history lives in your SQLite file.
 
 ## License
 
-**To be decided.** The license has not been chosen yet. Do not assume a license until one is added to this repository.
+**Not chosen yet.** Do not assume a license until one is added to this repository.
